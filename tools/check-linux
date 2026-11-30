@@ -3,6 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 python3 -I tests/test_storm_frames.py
 .lair/tools/check-linux
+python3 -I tools/check-version --self-test
+python3 -I tools/check-version --bin target/native/fugue
+python3 -I tools/check-version --bin target/release/fugue
 .lair/tools/goldens --bin target/native/fugue
 python3 -I tools/gameplay.py --bin target/native/fugue
 python3 -I tools/gameplay.py --bin target/release/fugue
