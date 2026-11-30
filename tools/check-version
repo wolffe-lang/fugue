@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""check-version: fugue's manifest and its --version name one version.
+
+    tools/check-version [--root DIR] [--bin FUGUE]
+    tools/check-version --self-test
+
+src/wolf.pkg names the version on its `version:` line, and the one
+`--version` line in src/fugue.lu prints it as `fugue VERSION / BOOKS`. This
+check fails when the manifest has no version line or more than one
+(`version-manifest-field-count`), when the program has no such print or more
+than one (`version-print-count`), when the two numbers disagree
+(`version-source-disagree`), and, with --bin, when `FUGUE --version` does not
+print exactly that line (`version-printed-disagrees`). Each failure is a
+`FAIL <word> <detail>` line; otherwise the last line is `PASS version VERSION`.
+Exit 0 when nothing failed, 1 otherwise.
+"""
+import argparse
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+MANIFEST = re.compile(r'^version:\s*([^\s]+)\s*$', re.M)
+PRINT = re.compile(r'"--version"\) \{ print\("(fugue ([0-9]+\.[0-9]+\.[0-9]+) / [^"\\]*)"\)')
+
+
+def check(root, binary=None):
+    fails = []
+    manifest = MANIFEST.findall((root / 'src/wolf.pkg').read_text(encoding='utf-8'))
+    printed = PRINT.findall((root / 'src/fugue.lu').read_text(encoding='utf-8'))
+    if len(manifest) != 1:
+        fails.append('version-manifest-field-count %d' % len(manifest))
+    if len(printed) != 1:
+        fails.append('version-print-count %d' % len(printed))
+    if not fails and manifest[0] != printed[0][1]:
+        fails.append('version-source-disagree manifest=%s source=%s' % (manifest[0], printed[0][1]))
+    if not fails and binary:
+        if not pathlib.Path(binary).is_file():
+            fails.append('version-binary-missing %s' % binary)
+        else:
+            out = subprocess.run([binary, '--version'], capture_output=True, text=True)
+            if out.returncode != 0 or out.stdout != printed[0][0] + '\n':
+                fails.append('version-printed-disagrees want=%r printed=%r status=%d'
+                             % (printed[0][0], out.stdout, out.returncode))
+    for fail in fails:
+        print('FAIL ' + fail)
+    if fails:
+        return 1
+    print('PASS version %s%s' % (manifest[0], ' printed' if binary else ''))
+    return 0
+
+
+def self_test():
+    line = '    if has(args, "--version") { print("fugue %s / Books I-VII"); return 0 }\n'
+    cases = [
+        ('agree', 'name: fugue\nversion: 1.2.3\n', line % '1.2.3', None),
+        ('disagree', 'name: fugue\nversion: 1.2.0\n', line % '1.2.3', 'version-source-disagree manifest=1.2.0 source=1.2.3'),
+        ('no-version', 'name: fugue\n', line % '1.2.3', 'version-manifest-field-count 0'),
+        ('two-versions', 'version: 1.2.3\nversion: 1.2.3\n', line % '1.2.3', 'version-manifest-field-count 2'),
+        ('no-print', 'version: 1.2.3\n', 'fn main() {}\n', 'version-print-count 0'),
+    ]
+    bad = 0
+    for name, pkg, source, want in cases:
+        with tempfile.TemporaryDirectory() as t:
+            base = pathlib.Path(t)
+            (base / 'src').mkdir()
+            (base / 'src/wolf.pkg').write_text(pkg)
+            (base / 'src/fugue.lu').write_text(source)
+            r = subprocess.run([sys.executable, '-I', __file__, '--root', str(base)], capture_output=True, text=True)
+            ok = (r.returncode == 0 and want is None) or (r.returncode == 1 and want and ('FAIL ' + want) in r.stdout)
+            print('%s version-self-test/%s' % ('PASS' if ok else 'FAIL', name))
+            bad += not ok
+    return 1 if bad else 0
+
+
+def main():
+    p = argparse.ArgumentParser(description="fugue's manifest and --version agree.")
+    p.add_argument('--root', type=pathlib.Path, default=ROOT)
+    p.add_argument('--bin')
+    p.add_argument('--self-test', action='store_true')
+    a = p.parse_args()
+    return self_test() if a.self_test else check(a.root, a.bin)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
