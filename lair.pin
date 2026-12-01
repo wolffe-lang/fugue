@@ -1,4 +1,7 @@
-df11d213785f7694bdf3f3572299abc550d8b903
+80b1565e59f7841d47457a92b9a637f0644a0b92
 # fg03: lr03 held events and lr04 strict keyboard-control grammar; read twice.
 # r41q: wolf 0.2.36 / lupin 0.1.58 / std 78b9d3cb, the engine's source
 # unchanged (lair#26); read twice.
+# 2026-12-01: lair 80b1565e, the engine's wolf 0.2.42 / lupin 0.1.63 /
+# std d58f9e1c pin with its per-slot sound gain and tier override (no
+# drawing, input or replay change); read twice.
