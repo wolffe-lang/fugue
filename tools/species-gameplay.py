@@ -3,6 +3,12 @@
 from pathlib import Path
 import argparse
 import subprocess
+import importlib.util
+import time
+
+spec = importlib.util.spec_from_file_location('census_stream', Path(__file__).with_name('census_stream.py'))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--bin', required=True)
@@ -25,7 +31,12 @@ assert len(verdicts.stdout.splitlines()) == 127
 run(["--rhythm-audio-study"])
 
 for book in range(2, 6):
-    census = run(['--species-census', '--book', str(book)])
+    started = time.monotonic()
+    try:
+        census = module.stream([binary, '--species-census', '--book', str(book)], 240, cwd=root)
+    finally:
+        print(f'species-census book {book} wall {time.monotonic() - started:.3f}s', flush=True)
+    assert census.returncode == 0, (['--species-census', '--book', str(book)], census.returncode, census.stderr)
     assert f'book {book} legal 12/12' in census.stdout
     for preset in range(1, 4):
         source = root / f'tests/cases/book-{book}-preset-{preset}-80.pk'

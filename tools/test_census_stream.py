@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 import io
+import importlib.util
+from pathlib import Path
 import sys
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
 
-from census_stream import stream
+spec = importlib.util.spec_from_file_location('census_stream', Path(__file__).with_name('census_stream.py'))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+stream = module.stream
 
 
 class StreamTest(unittest.TestCase):
