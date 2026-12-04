@@ -563,12 +563,16 @@ fn main() -> int {
                 let started = clock.now_ns()
                 eprint("species-census book {book} seed {seed} started")
                 let e = species.exercise(seed, mode, below, book) else {
-                    eprint("species-census book {book} seed {seed} wall_ms {(clock.now_ns() - started) / 1000000}")
+                    eprint(
+                        "species-census book {book} seed {seed} wall_ms {(clock.now_ns() - started) / 1000000}",
+                    )
                     eprint("species-census FAILED book {book} seed {seed}")
                     return 1
                 }
                 let v = species.check(e.cantus, e.proof.notes, e.proof.beats, mode, below, book)
-                eprint("species-census book {book} seed {seed} wall_ms {(clock.now_ns() - started) / 1000000}")
+                eprint(
+                    "species-census book {book} seed {seed} wall_ms {(clock.now_ns() - started) / 1000000}",
+                )
                 if v.stars == 0 || theory.validate(e.cantus, mode).len != 0 { return 1 }
                 legal += 1
                 if v.stars == 3 { three += 1 }
