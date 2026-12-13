@@ -1,0 +1,12 @@
+Accept an explicit macOS version in the pinned engine's planner test.
+Drop this patch once lair.pin contains the updated check.
+
+diff --git a/.lair/ci/tiers-test.py b/.lair/ci/tiers-test.py
+--- a/.lair/ci/tiers-test.py
++++ b/.lair/ci/tiers-test.py
+@@ -134,3 +134,4 @@
+ say(len(PR) < len(ALL), "T4 the pull-request tier is less than the full one")
+-say("macos-latest" in job_body("macos"), "T4 macos runs on a macOS runner")
++say(re.search(r"^    runs-on:[ \t]+macos-(?:[0-9]{2}|latest)[ \t]*$", job_body("macos"), re.M),
++    "T4 macos runs on a macOS runner")
+ say("failure() && github.event_name == 'schedule'" in job_body("nightly-red") and "needs: tier" in job_body("nightly-red"), "T4 nightly-red runs on a failed schedule after the verdict")
