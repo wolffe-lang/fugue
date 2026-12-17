@@ -30,6 +30,8 @@ assert verdicts.stdout == (root / 'tests/goldens/verdicts/species.txt').read_tex
 assert len(verdicts.stdout.splitlines()) == 127
 run(["--rhythm-audio-study"])
 
+census_golden = (root / 'tests/goldens/verdicts/species-census.txt').read_text().splitlines(keepends=True)
+assert len(census_golden) == 52
 for book in range(2, 6):
     started = time.monotonic()
     try:
@@ -37,7 +39,8 @@ for book in range(2, 6):
     finally:
         print(f'species-census book {book} wall {time.monotonic() - started:.3f}s', flush=True)
     assert census.returncode == 0, (['--species-census', '--book', str(book)], census.returncode, census.stderr)
-    assert f'book {book} legal 12/12' in census.stdout
+    start = (book - 2) * 13
+    assert census.stdout == ''.join(census_golden[start:start + 13]), f'Book {book} seed verdicts changed'
     for preset in range(1, 4):
         source = root / f'tests/cases/book-{book}-preset-{preset}-80.pk'
         result = run(['--headless', '--script', str(source), '--frames', '321', '--every', '321',
