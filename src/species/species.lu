@@ -123,13 +123,9 @@ pub fn suspension(
 pub fn parallel(a: theory.Pitch, b: theory.Pitch, c: theory.Pitch, d: theory.Pitch) -> bool {
     let old = theory.interval(a, b), next = theory.interval(c, d)
     let x = theory.chromatic(c) - theory.chromatic(a), y = theory.chromatic(d) - theory.chromatic(b)
-    parallel_motion(old.consonance, next.consonance, old.number, next.number, x, y)
-}
-
-fn parallel_motion(old: int, next: int, old_number: int, number: int, x: int, y: int) -> bool {
-    old == 0 &&
-        next == 0 &&
-        (old_number - 1) % 7 == (number - 1) % 7 &&
+    old.consonance == 0 &&
+        next.consonance == 0 &&
+        (old.number - 1) % 7 == (next.number - 1) % 7 &&
         x != 0 &&
         y != 0 &&
         theory.direction(x) == theory.direction(y)
@@ -222,20 +218,16 @@ fn vertical_at(
     book: int,
     complete: bool,
     selected: int,
-    stop_at_break: bool,
 ) -> List[theory.Break] {
     var out = List[theory.Break]()
     if cp.len > beats.len {
         theory.require(mut out, false, 1, "voice-length", "Every note needs a value.")
         return out
     }
-    var end = 0, first_note = true
-    var old_c = 0, old_p = 0, old_number = 0, old_consonance = 0
+    var last = -1, first_note = true
     for i in 0..cp.len {
         let before = out.len
-        let time = end, bar = time / 8
-        let b = copy beats[i]
-        end += b.length
+        let time = rhythm.onset(beats, i), bar = time / 8
         if bar >= cf.len {
             theory.require(
                 mut out,
@@ -246,6 +238,7 @@ fn vertical_at(
             )
             return out
         }
+        let b = copy beats[i]
         if book == 5 && b.length == 1 && (complete || i + 2 < cp.len) {
             theory.require(
                 mut out,
@@ -284,7 +277,6 @@ fn vertical_at(
                 "opening-rest",
                 "Only the opening half may be silent.",
             )
-            if stop_at_break && out.len > 0 { return out }
             if selected >= 0 && selected != i {
                 while out.len > before { let _ = (mut out).pop() else { break } }
             }
@@ -321,6 +313,7 @@ fn vertical_at(
                 "opening",
                 "Begin on a perfect interval allowed for this voice.",
             )
+            first_note = false
         }
         if time % 8 == 0 {
             theory.require(
@@ -368,7 +361,9 @@ fn vertical_at(
                 },
             )
         }
-        if !first_note {
+        if last >= 0 {
+            let old_bar = rhythm.onset(beats, last) / 8
+            let old_c = theory.chromatic(cf[old_bar]), old_p = theory.chromatic(cp[last])
             theory.require(
                 mut out,
                 !(if below then p > old_c || c < old_p else p < old_c || c > old_p),
@@ -376,14 +371,7 @@ fn vertical_at(
                 "overlap",
                 "Do not pass the other voice's last sounding pitch.",
             )
-            let par = parallel_motion(
-                old_consonance,
-                iv.consonance,
-                old_number,
-                iv.number,
-                c - old_c,
-                p - old_p,
-            )
+            let par = parallel(cf[old_bar], cp[last], cf[bar], cp[i])
             theory.require(
                 mut out,
                 !par,
@@ -426,15 +414,10 @@ fn vertical_at(
                 )
             }
         }
-        if stop_at_break && out.len > 0 { return out }
         if selected >= 0 && selected != i {
             while out.len > before { let _ = (mut out).pop() else { break } }
         }
-        first_note = false
-        old_c = c
-        old_p = p
-        old_number = iv.number
-        old_consonance = iv.consonance
+        last = i
     }
     out
 }
@@ -712,7 +695,7 @@ fn search(
             var good = false
             region prune {
                 good = prefix_melody(cp, beats, limit) &&
-                    vertical_at(cf, cp, beats, below, book, false, -1, true).len == 0
+                    vertical(cf, cp, beats, below, book, false).len == 0
             }
             if good {
                 search(
@@ -855,7 +838,7 @@ pub fn vertical(
     book: int,
     complete: bool,
 ) -> List[theory.Break] {
-    vertical_at(cf, cp, beats, below, book, complete, -1, false)
+    vertical_at(cf, cp, beats, below, book, complete, -1)
 }
 
 /// The same rule pass, retaining only findings emitted at the selected event.
@@ -867,5 +850,5 @@ pub fn event_breaks(
     book: int,
     event: int,
 ) -> List[theory.Break] {
-    vertical_at(cf, cp, beats, below, book, true, event, false)
+    vertical_at(cf, cp, beats, below, book, true, event)
 }
