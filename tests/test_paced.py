@@ -290,18 +290,23 @@ class Exit(unittest.TestCase):
     the row watches the game's player."""
 
     def test_a_process_that_is_not_a_child_is_timed_at_its_end(self):
+        # A cat the shell started, which ends when its input does: at the
+        # test's word, so no host speed decides whether it still runs.
         r, w = os.pipe()
-        began = time.monotonic()
-        shell = subprocess.Popen(['/bin/sh', '-c', '/bin/sleep 0.4 & echo $!; wait'], stdout=w)
-        os.close(w)
+        held, release = os.pipe()
+        shell = subprocess.Popen(['/bin/sh', '-c', f'/bin/cat <&{held} >/dev/null & echo $!; wait'], stdout=w, pass_fds=(held,))
+        os.close(w); os.close(held)
         watch = P['ExitWatch'](int(os.read(r, 32)))
         os.close(r)
+        self.assertFalse(watch.wait(0.05))
         self.assertIsNone(watch.at)
+        released = time.monotonic()
+        os.close(release)
         shell.wait()
         ended = time.monotonic()
         self.assertTrue(watch.wait(P['LIVENESS_S']))
-        self.assertLessEqual(began + 0.4, watch.at)
-        # The shell ends only after the sleep it waited for; the watch thread
+        self.assertLessEqual(released, watch.at)
+        # The shell ends only after the cat it waited for; the watch thread
         # may run a little after it on a held-up host.
         self.assertLess(watch.at - ended, P['LIVENESS_S'])
 
