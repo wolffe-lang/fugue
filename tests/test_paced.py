@@ -337,6 +337,10 @@ class Stop(unittest.TestCase):
         self.assertEqual(self.judge(exit_ms=165.9, stall_ms=30.0), ([], False))
         self.assertEqual(self.judge(exit_ms=40.0, stall_ms=30.0), ([], True))
 
+    def test_an_audition_over_before_h_shows_nothing(self):
+        for judged in (True, False):
+            self.assertEqual(self.judge(exit_ms=-5.0, judged=judged), ([], False))
+
     def test_a_judged_stop_that_was_not_timed_is_red(self):
         self.assertIn('not timed', self.judge(exit_ms=None)[0][0])
         self.assertEqual(self.judge(exit_ms=None, judged=False), ([], True))

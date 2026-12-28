@@ -43,6 +43,8 @@ KEY_LINE = re.compile(rb'trace frame (\d+) carries_key inner_us (\d+)\n')
 # a timing verdict, and is never what decides a row.
 LIVENESS_S = 60.0
 REDRIVES = 4
+# From h to the end of the audition it stops (stop_verdict).
+STOP_BAR_MS = 100.0
 # term.read_keys(256): the most one wake reads.
 READ_MAX = 256
 QUERY = b'\x1b[?u'
@@ -501,6 +503,66 @@ class StallProbe:
         length."""
         unseen = min(b, self.started) - a if a < self.started else 0.0
         return max([unseen] + [d for t, d in self.stalls if t < b and t + d > a])
+
+
+class ExitWatch:
+    """The moment a process ends, on the monotonic clock: a macOS process event
+    (kqueue EVFILT_PROC, NOTE_EXIT), which needs no parentage. Looking for the
+    process in the process table answers only as often as a look takes, 49-60 ms
+    on a hosted Mac, and cannot say where between two looks it ended. The event
+    is the exit; whether it was reaped is still the process table's to say.
+    `at` is None until the process ends, and for one already gone."""
+
+    def __init__(self, pid):
+        import threading
+        self.at = None
+        self.queue = select.kqueue()
+        try:
+            self.queue.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                              select.KQ_NOTE_EXIT)], 0)
+        except ProcessLookupError:
+            self.thread = None
+            self.queue.close()
+            return
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+        self.thread.start()
+
+    def watch(self):
+        if self.queue.control(None, 1, LIVENESS_S):
+            self.at = time.monotonic()
+        self.queue.close()
+
+    def wait(self, seconds):
+        """Whether the end has been timed, after at most `seconds` more."""
+        if self.thread is not None:
+            self.thread.join(seconds)
+        return self.at is not None
+
+
+def stop_verdict(gone, rendered_first, exit_ms, stall_ms, judged):
+    """h's stop of the audition -> (problems, measured). The order holds on any
+    host and is judged on every one: the audition gone, and gone before the
+    whole piece's WAV exists. The STOP_BAR_MS from h to the audition's exit is
+    a claim about the game only on a machine quick enough to carry it, so it is
+    judged only where `judged` says so. There, a late exit in a window the host
+    itself was late in is not measured, and the caller drives the case again;
+    so it does, anywhere, when the audition had ended before h was pressed."""
+    problems = []
+    if not gone:
+        problems.append('h did not kill and reap the audition')
+    if rendered_first:
+        problems.append('h rendered the whole piece before it stopped the audition')
+    if exit_ms is not None and exit_ms < 0:
+        return problems, False  # it had ended by itself: h stopped nothing
+    if not judged or not gone:
+        return problems, True
+    if exit_ms is None:
+        problems.append('the audition ended but its exit was not timed')
+    elif exit_ms > STOP_BAR_MS:
+        if stall_ms > 0:
+            return problems, False
+        problems.append(f'the audition ended {exit_ms:.1f} ms after h, wanted {STOP_BAR_MS:.0f} ms (the host on time)')
+    return problems, True
 
 
 def header(book, size, tier, seed=None):

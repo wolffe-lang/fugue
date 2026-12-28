@@ -118,7 +118,11 @@ with the two states from an independent muted run. The accidental's pitch,
 interval and judge labels may legitimately change too; no rectangular region
 is ignored. Every press must produce its expected frame with p99 <=70 ms.
 `audition-hear-owner` verifies h kills/reaps the audition before handing its
-whole WAV to a distinct live afplay. Linux's `linux-audition-sink` row sends the
+whole WAV to a distinct live afplay. That order is judged on every Mac. The
+audition must also end within 100 ms of h, timed by the process's own exit
+event; that is judged only with `FUGUE_STOP_BAR=1`, set for a run on a Mac
+known to be quick before a change merges. A hosted runner is not quick enough
+to carry the claim, so its runs print that they give no 100 ms verdict. Linux's `linux-audition-sink` row sends the
 same storm and requires exactly one rewritten audition file, with all forty
 keys recorded. These rows run through the existing game pty gate, without a
 new workflow or an audio-server dependency.

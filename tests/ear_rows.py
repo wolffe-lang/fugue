@@ -307,7 +307,12 @@ def quiet_sink(binary, ctx):
 
 
 def hear_replaces_audition(binary, ctx):
+    """h stops the audition before it renders the whole piece. The order is
+    judged on every host. The 100 ms from h to the audition's exit is judged
+    only when FUGUE_STOP_BAR=1 says this machine is quick enough to carry it;
+    a hosted runner is not, so its runs give no 100 ms verdict and say so."""
     problems = []
+    judged = os.environ.get('FUGUE_STOP_BAR') == '1'
 
     def attempt(n):
         s, root = setup(binary,ctx,'audition-hear-owner')
@@ -319,28 +324,25 @@ def hear_replaces_audition(binary, ctx):
             previous = children(s)
             s.pump(.002)
         if len(previous)!=1: problems.append(f'Space did not start exactly one owned audition: {previous}')
+        watch = PACED['ExitWatch'](previous[0]) if previous else None
         probe = PACED['StallProbe'](root)
         sent = time.monotonic(); os.write(s.master,b'h')
-        retired_at = polled_ms = None; rendered_first = False
-        # h must stop the audition (a liveness bound) before it renders the
-        # whole piece: an order no host speed changes (no whole-*.wav may exist
-        # while the audition is alive; the WAV is checked before the process
-        # table, so a hit means the audition outlived the render). And within
-        # 100 ms when the host runs on time, measured exactly as trunk's row
-        # measured it: a pgrep -P begun within 100 ms of h finds it gone.
+        gone = rendered_first = False
+        # An order no host speed changes: no whole-*.wav may exist while the
+        # audition is alive. The WAV is checked before the process table, so a
+        # hit means the audition outlived the render.
         while time.monotonic()-sent < PACED['LIVENESS_S']:
             s.pump(.002)
-            began = time.monotonic()
             wav = any(root.glob('whole-*.wav'))
             if not set(previous).intersection(children(s)):
-                retired_at = time.monotonic(); polled_ms = (began-sent)*1000; break
+                gone = True; break
             if wav: rendered_first = True
+        # Gone from the table, so it has ended: the watch has it, or is about to.
+        exit_ms = (watch.at-sent)*1000 if gone and watch and watch.wait(PACED['LIVENESS_S']) else None
         probe.stop()
-        stopped_ms = ((retired_at or time.monotonic())-sent)*1000
-        stall_ms = probe.worst(sent, sent + max(stopped_ms, 100)/1000)*1000
-        if retired_at is None: problems.append('h did not kill and reap the audition')
-        elif polled_ms > 100 and stall_ms == 0: problems.append(f'h did not kill and reap the audition within 100 ms (seen gone by a poll begun at {polled_ms:.3f} ms, the host on time)')
-        if rendered_first: problems.append('h rendered the whole piece before it stopped the audition')
+        stall_ms = probe.worst(sent, sent + max(exit_ms or 0, PACED['STOP_BAR_MS'])/1000)*1000
+        found, measured = PACED['stop_verdict'](gone, rendered_first, exit_ms, stall_ms, judged)
+        problems.extend(found)
         deadline = time.monotonic()+30
         whole = []
         while time.monotonic()<deadline:
@@ -352,22 +354,27 @@ def hear_replaces_audition(binary, ctx):
         if len(set(whole))!=1: problems.append(f'h did not keep its own whole-page player: {whole}')
         s.type(b'q'); s.finish(timeout=20); ctx.common_checks(s,0,problems)
         if children(s): problems.append('teardown left an owned player behind')
-        print(f'audition-hear-owner: retired {previous} in {stopped_ms:.3f} ms (the poll that saw it gone began at '
-              f'{polled_ms if polled_ms is None else round(polled_ms, 3)} ms); whole {whole}; '
-              f'host stall in the window {stall_ms:.1f} ms (session {n})', flush=True)
-        (root/'measurements.json').write_text(json.dumps(dict(audition=previous,retired=retired_at is not None,stop_ms=stopped_ms,polled_ms=polled_ms,
+        print(f'audition-hear-owner: stopped {previous}, its exit '
+              f'{"not timed" if exit_ms is None else f"{exit_ms:.1f} ms after h"}, before the render {not rendered_first}; '
+              f'whole {whole}; host stall in the window {stall_ms:.1f} ms (session {n})', flush=True)
+        (root/'measurements.json').write_text(json.dumps(dict(audition=previous,retired=gone,exit_ms=exit_ms,judged=judged,
                                                               rendered_first=rendered_first,
                                                               host_stall_ms=stall_ms,whole=whole,session=n),indent=2)+'\n')
-        return s, retired_at is not None and polled_ms > 100 and stall_ms > 0, stall_ms
+        return s, measured, stall_ms
 
     for n in range(1, PACED['LATENCY_SESSIONS'] + 1):
-        s, unmeasured, stall_ms = attempt(n)
-        if not unmeasured: break
-        print(f'audition-hear-owner: session {n} could not measure the retire (the host ran a wake {stall_ms:.1f} ms late in the window)'
+        s, measured, stall_ms = attempt(n)
+        if measured or problems: break
+        print(f'audition-hear-owner: session {n} shows nothing (the audition had ended before h, or the host ran a wake {stall_ms:.1f} ms late in the window)'
               + ('; driven again' if n < PACED['LATENCY_SESSIONS'] else ''), flush=True)
     else:
-        print(f'SKIP audition-hear-owner latency: the host stalled the retire window in each of {PACED["LATENCY_SESSIONS"]} '
-              f'sessions (probe max {stall_ms:.1f} ms); the 100 ms bar was not measured; the retire itself was judged', flush=True)
+        problems.append(f'SCHEDULE: in each of {PACED["LATENCY_SESSIONS"]} sessions the audition had ended before h or the host was late '
+                        'in the stop window, so h\'s stop was not measured')
+    if judged:
+        print(f'audition-hear-owner: the {PACED["STOP_BAR_MS"]:.0f} ms stop was judged on this machine (FUGUE_STOP_BAR=1)', flush=True)
+    else:
+        print(f'audition-hear-owner: NO {PACED["STOP_BAR_MS"]:.0f} ms VERDICT from this run: it judged the order only. The verdict comes '
+              'from a run with FUGUE_STOP_BAR=1 on a Mac known to be quick', flush=True)
     return s,problems
 
 
