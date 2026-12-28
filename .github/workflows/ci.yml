@@ -145,6 +145,8 @@ jobs:
         run: .lair/tools/check-fmt
       - name: the unit tests
         run: .lair/tools/test
+      - name: the unit tests only macOS can run
+        run: python3 -I tests/test_paced.py Exit
       # RULES section 4's memory gate is nomad's (the maintainer's Mac); the
       # runner's free-memory figure means nothing for it (lair's lib-mem.sh).
       - name: build, both tiers
