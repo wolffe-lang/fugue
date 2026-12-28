@@ -283,5 +283,64 @@ class Probe(unittest.TestCase):
         self.assertGreater(probe.worst(probe.started - 0.05, probe.started + 0.01), 0.049)
 
 
+@unittest.skipUnless(sys.platform == 'darwin', 'the exit watch is a macOS process event; its row runs on macOS only')
+class Exit(unittest.TestCase):
+    """The exit watch reads the moment a process ends, not the moment a look at
+    the process table finds it gone, and for a process that is not its child:
+    the row watches the game's player."""
+
+    def test_a_process_that_is_not_a_child_is_timed_at_its_end(self):
+        r, w = os.pipe()
+        began = time.monotonic()
+        shell = subprocess.Popen(['/bin/sh', '-c', '/bin/sleep 0.4 & echo $!; wait'], stdout=w)
+        os.close(w)
+        watch = P['ExitWatch'](int(os.read(r, 32)))
+        os.close(r)
+        self.assertIsNone(watch.at)
+        shell.wait()
+        ended = time.monotonic()
+        self.assertTrue(watch.wait(P['LIVENESS_S']))
+        self.assertLessEqual(began + 0.4, watch.at)
+        # The shell ends only after the sleep it waited for; the watch thread
+        # may run a little after it on a held-up host.
+        self.assertLess(watch.at - ended, P['LIVENESS_S'])
+
+    def test_a_process_already_gone_has_no_time(self):
+        gone = subprocess.Popen(['/usr/bin/true'])
+        gone.wait()
+        watch = P['ExitWatch'](gone.pid)
+        self.assertFalse(watch.wait(0))
+        self.assertIsNone(watch.at)
+
+
+class Stop(unittest.TestCase):
+    """h's stop: the order is judged on every host, the 100 ms only where the
+    caller says the machine can carry it."""
+
+    def judge(self, **given):
+        case = dict(gone=True, rendered_first=False, exit_ms=40.0, stall_ms=0.0, judged=True)
+        case.update(given)
+        return P['stop_verdict'](**case)
+
+    def test_the_order_is_judged_with_or_without_the_bar(self):
+        for judged in (True, False):
+            self.assertEqual(self.judge(judged=judged), ([], True))
+            self.assertIn('before it stopped', self.judge(judged=judged, rendered_first=True)[0][0])
+            self.assertIn('did not kill and reap', self.judge(judged=judged, gone=False)[0][0])
+
+    def test_the_bar_is_the_exit_and_only_where_it_is_judged(self):
+        self.assertEqual(self.judge(exit_ms=100.0), ([], True))
+        self.assertIn('100.1 ms', self.judge(exit_ms=100.1)[0][0])
+        self.assertEqual(self.judge(exit_ms=165.9, judged=False), ([], True))
+
+    def test_a_held_up_host_is_driven_again_never_passed(self):
+        self.assertEqual(self.judge(exit_ms=165.9, stall_ms=30.0), ([], False))
+        self.assertEqual(self.judge(exit_ms=40.0, stall_ms=30.0), ([], True))
+
+    def test_a_judged_stop_that_was_not_timed_is_red(self):
+        self.assertIn('not timed', self.judge(exit_ms=None)[0][0])
+        self.assertEqual(self.judge(exit_ms=None, judged=False), ([], True))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
