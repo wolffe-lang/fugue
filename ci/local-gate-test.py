@@ -135,6 +135,14 @@ class Gate(unittest.TestCase):
             self.assertTrue(expression(GATE, event))
         self.assertTrue(expression(GATE, "pull_request", ["release-matrix"]))
 
+    def test_unit_tests_for_macos_alone_run_in_the_macos_job(self):
+        # The Linux job runs the Python unit tests and skips these, so the macOS job has to name them.
+        only = [(path.name, name) for path in sorted((ROOT / "tests").glob("test_*.py"))
+                for name in re.findall(r"^@unittest\.skipUnless\(sys\.platform == 'darwin'.*\nclass (\w+)", path.read_text(), re.M)]
+        self.assertTrue(only, "no such test was found; the search above no longer reads them")
+        for path, name in only:
+            self.assertRegex(blocks(self.main())["macos"], rf"python3 -I tests/{re.escape(path)}(?: \w+)* {name}\b")
+
     def test_deploy_not_selected_for_pull_requests(self):
         if "deploy" not in BASE["exempt_jobs"]:
             return
